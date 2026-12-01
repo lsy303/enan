@@ -1700,7 +1700,7 @@ if (!IS_DEMO) {
 
   AU.onAuthStateChanged(auth, async (user) => {
     if (registering) return;
-    if (!user) { SID = null; showGate('gateLogin'); return; }
+    if (!user) { SID = null; showGate(/[?&#]register\b/.test(location.search+location.hash) ? 'gateRegister' : 'gateLogin'); return; }
     try { await enter(user); }
     catch (e) { console.error(e); gateError('تعذّر تحميل البيانات: ' + errMsg(e)); }
   });
