@@ -132,6 +132,9 @@
   .modal-actions button{padding:9px 16px; border-radius:9px; border:none; font-family:'Cairo'; font-weight:700; cursor:pointer; font-size:15.5px;}
   .modal-actions .cancel{background:transparent; border:1.5px solid #6B6355; color:#6B6355;}
   .modal-actions .confirm{background:var(--leather); color:#FFFFFF;}
+  .modal-actions .confirm.danger{background:#B3402F;}
+  #askModal{z-index:70;}
+  #askModal .ask-text{font-size:16px; line-height:1.8; color:#4A4236; white-space:pre-line;}
   #printArea{display:none;}
   @media print{
     body *{visibility:hidden;}
@@ -644,6 +647,12 @@
   <div class="modal-actions"><button class="cancel" onclick="closeModal('settingsModal')">إلغاء</button><button class="confirm" onclick="submitSettings()">حفظ</button></div>
 </div></div>
 
+<div class="modal-overlay" id="askModal"><div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="askTitle" aria-describedby="askText">
+  <h3 id="askTitle"></h3>
+  <div class="ask-text" id="askText"></div>
+  <div class="modal-actions"><button class="cancel" id="askCancel" type="button">إلغاء</button><button class="confirm" id="askOk" type="button">موافق</button></div>
+</div></div>
+
 <div class="modal-overlay" id="staffModal"><div class="modal" style="width:440px;"><h3>الموظفون</h3>
   <div id="staffList"><div class="hint">جارٍ التحميل…</div></div>
   <h3 style="margin-top:16px; font-size:17px;">إضافة موظف</h3>
@@ -689,6 +698,25 @@ function todayStr(){ return localDateStr(new Date()); }
 function escapeHtml(s){ const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
 function formatDate(d){ const p=d.split('-'); return `${p[2]}/${p[1]}/${p[0]}`; }
 function closeModal(id){ document.getElementById(id).classList.remove('show'); }
+/* نافذة تأكيد ورسائل بتصميم التطبيق بدل صناديق المتصفح */
+function askConfirm({title='', text='', ok='موافق', cancel='إلغاء', danger=false, single=false}={}){
+  return new Promise(resolve=>{
+    const m=document.getElementById('askModal'), okB=document.getElementById('askOk'), noB=document.getElementById('askCancel');
+    document.getElementById('askTitle').textContent=title;
+    const tx=document.getElementById('askText'); tx.textContent=text; tx.style.display=text?'':'none';
+    okB.textContent=ok; okB.classList.toggle('danger', !!danger);
+    noB.textContent=cancel; noB.style.display=single?'none':'';
+    const prev=document.activeElement;
+    const done=v=>{ m.classList.remove('show'); okB.onclick=noB.onclick=m.onclick=null; document.removeEventListener('keydown',onKey,true); if(prev&&prev.focus) prev.focus(); resolve(v); };
+    const onKey=e=>{ if(e.key==='Escape'){ e.preventDefault(); done(false); } else if(e.key==='Enter' && !danger){ e.preventDefault(); done(true); } };
+    okB.onclick=()=>done(true); noB.onclick=()=>done(false);
+    m.onclick=e=>{ if(e.target===m) done(false); };
+    document.addEventListener('keydown',onKey,true);
+    m.classList.add('show');
+    (danger&&!single?noB:okB).focus();
+  });
+}
+function appAlert(text, title='تنبيه'){ return askConfirm({title, text, ok:'حسنًا', single:true}); }
 function toggleToolsMenu(){ document.getElementById('toolsMenu').classList.toggle('show'); }
 function closeToolsMenu(){ document.getElementById('toolsMenu').classList.remove('show'); }
 function togglePanelMenu(id){ document.getElementById(id).classList.toggle('show'); }
@@ -873,7 +901,7 @@ function renderTraineePanel(){
 function openAddTraineeModal(){ ['newName','newPhone','newHours','newFee'].forEach(id=>document.getElementById(id).value=''); document.getElementById('addModal').classList.add('show'); }
 function submitAddTrainee(){
   const name=document.getElementById('newName').value.trim();
-  if(!name){ alert('الرجاء إدخال اسم المتدرب'); return; }
+  if(!name){ appAlert('الرجاء إدخال اسم المتدرب'); return; }
   const hours=parseFloat(document.getElementById('newHours').value)||0;
   const fee=parseFloat(document.getElementById('newFee').value)||0;
   const trainee={id:uid(), name, phone:document.getElementById('newPhone').value.trim(), packages: hours>0?[{id:uid(),hours,fee,paid:false,date:todayStr()}]:[], attendance:[]};
@@ -883,13 +911,13 @@ function toggleFeePaid(){ const t=getTrainee(currentId); if(!t) return; t.packag
 function addAttendance(){
   const t=getTrainee(currentId); if(!t) return;
   const hours=parseFloat(document.getElementById('attHours').value);
-  if(!hours||hours<=0){ alert('الرجاء إدخال عدد حصص صحيح'); return; }
+  if(!hours||hours<=0){ appAlert('الرجاء إدخال عدد حصص صحيح'); return; }
   t.attendance.push({id:uid(), date:document.getElementById('attDate').value||todayStr(), time:document.getElementById('attTime').value||'', hours, note:document.getElementById('attNote').value.trim()});
   document.getElementById('attTime').value=''; document.getElementById('attHours').value=''; document.getElementById('attNote').value='';
   saveData(); renderAll();
 }
 function deleteAttendance(id){ const t=getTrainee(currentId); if(!t) return; t.attendance=t.attendance.filter(a=>a.id!==id); saveData(); renderAll(); }
-function deleteTrainee(){ if(!confirm('حذف هذا المتدرب وكل سجلاته نهائيًا؟')) return; DATA.trainees=DATA.trainees.filter(x=>x.id!==currentId); currentId=null; saveData(); renderAll(); }
+async function deleteTrainee(){ if(!await askConfirm({title:'حذف المتدرب؟', text:'سيُحذف المتدرب وكل سجلاته نهائيًا، ولا يمكن التراجع.', ok:'حذف', danger:true})) return; DATA.trainees=DATA.trainees.filter(x=>x.id!==currentId); currentId=null; saveData(); renderAll(); }
 
 function cleanPhoneForWhatsApp(phone){ let d=phone.replace(/[^\d]/g,''); d=d.replace(/^0+/,''); if(d.length<=8) d='973'+d; return d; }
 let waPendingPhone=null;
@@ -963,7 +991,7 @@ function renderBoarderPanel(){
 function openAddBoarderModal(){ ['newOwnerName','newHorseName','newOwnerPhone','newMonthlyFee'].forEach(id=>document.getElementById(id).value=''); document.getElementById('addBoarderModal').classList.add('show'); }
 function submitAddBoarder(){
   const ownerName=document.getElementById('newOwnerName').value.trim(); const horseName=document.getElementById('newHorseName').value.trim();
-  if(!ownerName||!horseName){ alert('الرجاء إدخال اسم المالك واسم الخيل'); return; }
+  if(!ownerName||!horseName){ appAlert('الرجاء إدخال اسم المالك واسم الخيل'); return; }
   const boarder={id:uid(), ownerName, horseName, phone:document.getElementById('newOwnerPhone').value.trim(), monthlyFee:parseFloat(document.getElementById('newMonthlyFee').value)||0, payments:[], archived:false};
   DATA.boarders.push(boarder); closeModal('addBoarderModal'); currentBoarderId=boarder.id; saveData(); renderBoarderTopStats(); renderBoarderList(); renderBoarderPanel();
 }
@@ -979,7 +1007,7 @@ function upcomingSchedule(){ return DATA.schedule.filter(s=>s.status==='schedule
 function scheduleDateLabel(d){ const today=todayStr(); const tmr=localDateStr(new Date(Date.now()+86400000)); if(d===today) return 'اليوم — '+formatDate(d); if(d===tmr) return 'غدًا — '+formatDate(d); if(d<today) return 'متأخر — '+formatDate(d); return formatDate(d); }
 function openAddScheduleModal(pre){
   const active=DATA.trainees.filter(t=>!t.archived).sort((a,b)=>a.name.localeCompare(b.name,'ar'));
-  if(active.length===0){ alert('أضف متدربًا نشطًا أولًا'); return; }
+  if(active.length===0){ appAlert('أضف متدربًا نشطًا أولًا'); return; }
   const sel=document.getElementById('schTrainee'); sel.innerHTML=active.map(t=>`<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('');
   if(pre) sel.value=pre;
   document.getElementById('schDate').value=todayStr(); document.getElementById('schTime').value=''; document.getElementById('schHours').value=1; document.getElementById('schNote').value='';
@@ -987,7 +1015,7 @@ function openAddScheduleModal(pre){
 }
 function submitAddSchedule(){
   const traineeId=document.getElementById('schTrainee').value; const date=document.getElementById('schDate').value;
-  if(!traineeId||!date){ alert('اختر المتدرب والتاريخ'); return; }
+  if(!traineeId||!date){ appAlert('اختر المتدرب والتاريخ'); return; }
   DATA.schedule.push({id:uid(), traineeId, date, time:document.getElementById('schTime').value, hours:parseFloat(document.getElementById('schHours').value)||1, note:document.getElementById('schNote').value.trim(), status:'scheduled'});
   closeModal('addScheduleModal'); saveData(); renderSchedule();
 }
@@ -1037,7 +1065,7 @@ function topExpenseCategory(m){
 function addExpense(){
   const desc=document.getElementById('expDesc').value.trim();
   const amount=parseFloat(document.getElementById('expAmount').value);
-  if(!amount||amount<=0){ alert('الرجاء إدخال مبلغ صحيح'); return; }
+  if(!amount||amount<=0){ appAlert('الرجاء إدخال مبلغ صحيح'); return; }
   DATA.expenses.push({ id:uid(), date:document.getElementById('expDate').value||todayStr(), category:document.getElementById('expCategory').value, description:desc, amount });
   document.getElementById('expDesc').value=''; document.getElementById('expAmount').value='';
   saveData(); renderExpenses();
@@ -1214,7 +1242,7 @@ function openPackageModal(){
 function submitPackage(){
   const t=getTrainee(currentId); if(!t) return;
   const hours=parseFloat(document.getElementById('pkgHours').value);
-  if(!hours||hours<=0){ alert('الرجاء إدخال عدد حصص صحيح'); return; }
+  if(!hours||hours<=0){ appAlert('الرجاء إدخال عدد حصص صحيح'); return; }
   const fee=parseFloat(document.getElementById('pkgFee').value)||0;
   t.packages.push({id:uid(), hours, fee, paid:document.getElementById('pkgPaid').checked, date:todayStr()});
   closeModal('packageModal'); saveData(); renderAll(); toast('تمت إضافة الباقة ✓');
@@ -1233,8 +1261,8 @@ function toggleArchiveBoarder(){
   toast(b.archived?'تمت أرشفة النزيل':'أُعيد النزيل إلى القائمة النشطة');
   setBoarderListView(b.archived?'archived':'active'); renderBoarderTopStats(); renderBoarderPanel();
 }
-function deleteBoarder(){
-  if(!confirm('حذف هذا النزيل وكل سجل مدفوعاته نهائيًا؟')) return;
+async function deleteBoarder(){
+  if(!await askConfirm({title:'حذف النزيل؟', text:'سيُحذف النزيل وكل سجل مدفوعاته نهائيًا، ولا يمكن التراجع.', ok:'حذف', danger:true})) return;
   DATA.boarders=DATA.boarders.filter(x=>x.id!==currentBoarderId); currentBoarderId=null;
   saveData(); renderBoarderTopStats(); renderBoarderList(); renderBoarderPanel();
 }
@@ -1251,7 +1279,7 @@ function openSettingsModal(){
 }
 async function submitSettings(){
   const name=document.getElementById('setName').value.trim();
-  if(!name){ alert('الرجاء إدخال اسم الإسطبل'); return; }
+  if(!name){ appAlert('الرجاء إدخال اسم الإسطبل'); return; }
   try{ await EnanAPI.saveSettings(name, document.getElementById('setPhone').value.trim(), document.getElementById('setCountry').value); setCountry(document.getElementById('setCountry').value); rerenderAllSections(); closeModal('settingsModal'); toast('تم حفظ الإعدادات ✓'); }
   catch(e){ toast('تعذّر الحفظ: '+EnanAPI.errMsg(e)); }
 }
@@ -1273,30 +1301,30 @@ async function submitAddStaff(){
   const name=document.getElementById('staffName').value.trim();
   const email=document.getElementById('staffEmail').value.trim();
   const pass=document.getElementById('staffPass').value;
-  if(!name||!email||pass.length<6){ alert('الرجاء إدخال الاسم والبريد وكلمة مرور من 6 أحرف على الأقل'); return; }
+  if(!name||!email||pass.length<6){ appAlert('الرجاء إدخال الاسم والبريد وكلمة مرور من 6 أحرف على الأقل'); return; }
   const btn=document.getElementById('staffAddBtn'); btn.disabled=true; btn.textContent='جارٍ الإضافة…';
   try{
     await EnanAPI.addStaff(name, email, pass);
     ['staffName','staffEmail','staffPass'].forEach(id=>document.getElementById(id).value='');
     toast('تمت إضافة الموظف ✓ أرسل له البريد وكلمة المرور ليسجّل الدخول', 5000); renderStaffList();
-  }catch(e){ alert('تعذّرت الإضافة: '+EnanAPI.errMsg(e)); }
+  }catch(e){ appAlert('تعذّرت الإضافة: '+EnanAPI.errMsg(e)); }
   finally{ btn.disabled=false; btn.textContent='إضافة الموظف'; }
 }
 async function removeStaff(uid){
-  if(!confirm('إزالة هذا الموظف؟ لن يتمكن من الدخول إلى بيانات الإسطبل بعد ذلك.')) return;
+  if(!await askConfirm({title:'إزالة الموظف؟', text:'لن يتمكن هذا الموظف من الدخول إلى بيانات الإسطبل بعد ذلك.', ok:'إزالة', danger:true})) return;
   try{ await EnanAPI.removeStaff(uid); toast('تمت إزالة الموظف'); renderStaffList(); }
-  catch(e){ alert('تعذّرت الإزالة: '+EnanAPI.errMsg(e)); }
+  catch(e){ appAlert('تعذّرت الإزالة: '+EnanAPI.errMsg(e)); }
 }
 
 /* استيراد نسخة احتياطية (من النسخة القديمة أو من عِنان) */
 function importBackup(input){
   const file=input.files && input.files[0]; input.value=''; if(!file) return;
   const r=new FileReader();
-  r.onload=()=>{
-    let d; try{ d=JSON.parse(r.result); }catch(e){ alert('الملف غير صالح: ليس نسخة احتياطية صحيحة'); return; }
-    if(!d || typeof d!=='object' || !['trainees','boarders','schedule','expenses'].some(k=>Array.isArray(d[k]))){ alert('الملف لا يحتوي على بيانات إسطبل'); return; }
+  r.onload=async()=>{
+    let d; try{ d=JSON.parse(r.result); }catch(e){ appAlert('الملف غير صالح: ليس نسخة احتياطية صحيحة'); return; }
+    if(!d || typeof d!=='object' || !['trainees','boarders','schedule','expenses'].some(k=>Array.isArray(d[k]))){ appAlert('الملف لا يحتوي على بيانات إسطبل'); return; }
     const counts=['trainees','boarders','schedule','expenses'].map(k=>(d[k]||[]).length);
-    if(!confirm(`سيتم دمج: ${counts[0]} متدرب، ${counts[1]} نزيل، ${counts[2]} موعد، ${counts[3]} مصروف.\nالسجلات الموجودة بنفس المعرّف ستُستبدل. متابعة؟`)) return;
+    if(!await askConfirm({title:'دمج النسخة الاحتياطية؟', text:`سيتم دمج: ${counts[0]} متدرب، ${counts[1]} نزيل، ${counts[2]} موعد، ${counts[3]} مصروف.\nالسجلات الموجودة بنفس المعرّف ستُستبدل.`, ok:'دمج'})) return;
     ['trainees','boarders','schedule','expenses'].forEach(k=>{
       (d[k]||[]).forEach(item=>{
         if(!item || typeof item!=='object') return;
@@ -1473,7 +1501,7 @@ function printReport(){
   setTimeout(()=>{ window.print(); document.title=old; },150);
 }
 function exportReportExcel(){
-  if(typeof XLSX==='undefined'){ alert('تعذّر تحميل أداة Excel. تحقق من اتصال الإنترنت ثم أعد المحاولة.'); return; }
+  if(typeof XLSX==='undefined'){ appAlert('تعذّر تحميل أداة Excel. تحقق من اتصال الإنترنت ثم أعد المحاولة.'); return; }
   const m=repMonth(), secs=repSections(), wb=XLSX.utils.book_new();
   const add=(name, rows)=>{ const ws=XLSX.utils.json_to_sheet(rows.length?rows:[{'—':'لا توجد بيانات'}]); ws['!views']=[{RTL:true}]; XLSX.utils.book_append_sheet(wb, ws, name); };
   if(secs.includes('finance')) add('الملخص المالي', [
@@ -1486,7 +1514,7 @@ function exportReportExcel(){
   if(secs.includes('attendance')) add('الحضور', getMonthlyAttendance(m).map(a=>({'التاريخ':a.date,'الوقت':a.time,'المتدرب':a.traineeName,'الحصص':a.hours,'ملاحظة':a.note})));
   if(secs.includes('boarding')) add('الإيواء', DATA.boarders.filter(b=>!b.archived).map(b=>{ const p=b.payments.find(x=>x.month===m); return {'الخيل':b.horseName,'المالك':b.ownerName,'الهاتف':b.phone,[`الرسوم الشهرية (${CUR.sym})`]:b.monthlyFee,'الحالة':p?'مدفوع':'غير مدفوع','تاريخ الدفع':p?p.paidDate:''}; }));
   if(secs.includes('expenses')) add('المصاريف', monthlyExpenses(m).map(e=>({'التاريخ':e.date,'الفئة':e.category,'الوصف':e.description,[`المبلغ (${CUR.sym})`]:e.amount})));
-  if(!wb.SheetNames.length){ alert('اختر قسمًا واحدًا على الأقل'); return; }
+  if(!wb.SheetNames.length){ appAlert('اختر قسمًا واحدًا على الأقل'); return; }
   XLSX.writeFile(wb, `تقرير_${STABLE_NAME}_${m}.xlsx`);
 }
 function openReportModal(){ setAppSection('reports'); }
